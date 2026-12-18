@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Advertise your server with this website</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="page">
+    <section class="card">
+      <div class="badge">ad-mc-plugin</div>
+      <h1>Advertise your server with this website</h1>
+      <p class="sub">Install the plugin on your Minecraft server, run <code>/admc</code>, and enter the joining code below.</p>
+
+      <form id="joinForm" autocomplete="off">
+        <label for="code">Server code</label>
+        <div class="row">
+          <input id="code" name="code" type="text" placeholder="XXXX-XXXX" maxlength="16" spellcheck="false" autocapitalize="characters" required>
+          <button id="joinBtn" type="submit">Connect</button>
+        </div>
+      </form>
+      <div id="error" class="error" hidden></div>
+
+      <div id="result" class="result" hidden>
+        <div class="ok-line"><span class="dot"></span> Connected to <strong id="serverName"></strong></div>
+        <p class="sub">Your server's ad link (opening it shows only ads):</p>
+        <div class="link-row">
+          <input id="adLink" type="text" readonly>
+          <button id="copyBtn" type="button">Copy</button>
+        </div>
+        <div class="actions">
+          <a id="openAd" class="btn" href="#" target="_blank" rel="noopener">Open ad page</a>
+          <button id="againBtn" type="button" class="btn ghost">Use another code</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

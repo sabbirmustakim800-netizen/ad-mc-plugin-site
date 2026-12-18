@@ -1,0 +1,19 @@
+# Render Blueprint for the ad-mc-plugin website.
+# Deploy: Render Dashboard -> New -> Blueprint -> pick this repo (root directory = site).
+services:
+  - type: web
+    name: ad-mc-plugin-site
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: site
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: BASE_URL
+        value: https://ad-mc-plugin-site.onrender.com
+      - key: API_KEY
+        sync: false
