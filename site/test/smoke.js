@@ -13,7 +13,15 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'admc-smoke-'));
 
 const server = spawn(process.execPath, ['server.js'], {
   cwd: root,
-  env: { ...process.env, PORT: String(PORT), API_KEY, BASE_URL: 'https://ads.example.test', DATA_DIR: dataDir },
+  env: {
+    ...process.env,
+    PORT: String(PORT),
+    API_KEY,
+    BASE_URL: 'https://ads.example.test',
+    DATA_DIR: dataDir,
+    AD_SECONDS: '1',
+    CREDIT_PER_AD: '2',
+  },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 
@@ -56,6 +64,7 @@ try {
   let r = await req('GET', '/');
   check('GET / -> 200', r.status === 200);
   check('home has heading', r.text.includes('Advertise your server with this website'));
+  check('home links to rewards page', r.text.includes('href="/earn"'));
 
   r = await req('POST', '/api/server/register', { body: { serverId, name: 'Test Server' } });
   check('register without key -> 401', r.status === 401);
@@ -99,6 +108,67 @@ try {
 
   r = await req('GET', '/api/server/status?serverId=' + serverId, { headers: key });
   check('views counted', r.json.views === 1, String(r.json.views));
+
+  // ---------- watch ads -> credits -> deposit code ----------
+  const player = 'Steve';
+  r = await req('GET', '/earn');
+  check('earn page -> 200', r.status === 200);
+  check('earn page has Start watching ad', r.text.includes('Start watching ad'));
+  check('earn page has ad units', r.text.includes('bicea.org') && r.text.includes('99d0c126c86c08eec5f6b115f15e7b9e'));
+  check('earn page has no join form', !r.text.includes('joinForm'));
+
+  r = await req('POST', '/api/earn/me', { body: { player: 'x' } });
+  check('earn invalid player -> 400', r.status === 400);
+  r = await req('POST', '/api/earn/start', { body: { player: 'Bad<script>' } });
+  check('watch start invalid player -> 400', r.status === 400);
+
+  r = await req('POST', '/api/earn/me', { body: { player } });
+  check('earn me -> new player with 0 credits', r.status === 200 && r.json.player.name === 'Steve' && r.json.player.credits === 0 && r.json.pendingCode === null, JSON.stringify(r.json));
+
+  r = await req('POST', '/api/earn/deposit-code', { body: { player } });
+  check('deposit code with no credits -> 400', r.status === 400);
+
+  r = await req('POST', '/api/earn/start', { body: { player } });
+  check('watch start -> token', r.status === 200 && r.json.ok === true && typeof r.json.token === 'string' && r.json.seconds === 1, JSON.stringify(r.json));
+  const token = r.json.token;
+
+  r = await req('POST', '/api/earn/complete', { body: { token } });
+  check('complete before ad ends -> 400', r.status === 400 && r.json.remainingSeconds >= 1, JSON.stringify(r.json));
+
+  r = await req('POST', '/api/earn/start', { body: { player } });
+  check('watch start again resumes same session', r.json.token === token && r.json.resumed === true, JSON.stringify(r.json));
+
+  await sleep(1100);
+  r = await req('POST', '/api/earn/complete', { body: { token } });
+  check('complete after ad ends adds credits', r.status === 200 && r.json.credits === 2 && r.json.balance === 2, JSON.stringify(r.json));
+  r = await req('POST', '/api/earn/complete', { body: { token } });
+  check('complete twice -> 409', r.status === 409);
+  r = await req('POST', '/api/earn/complete', { body: { token: 'nope' } });
+  check('complete unknown token -> 404', r.status === 404);
+
+  r = await req('POST', '/api/earn/me', { body: { player } });
+  check('me shows balance 2', r.json.player.credits === 2, JSON.stringify(r.json));
+
+  r = await req('POST', '/api/earn/deposit-code', { body: { player } });
+  check('deposit code created', r.status === 200 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(r.json.code) && r.json.credits === 2 && r.json.balance === 0 && r.json.expiresAt > Date.now(), JSON.stringify(r.json));
+  const depositCode = r.json.code;
+
+  r = await req('POST', '/api/earn/deposit-code', { body: { player } });
+  check('deposit code returns same pending code', r.json.code === depositCode && r.json.credits === 2, JSON.stringify(r.json));
+
+  r = await req('POST', '/api/earn/me', { body: { player } });
+  check('me shows pending code and 0 balance', r.json.player.credits === 0 && r.json.pendingCode?.code === depositCode, JSON.stringify(r.json));
+
+  r = await req('POST', '/api/earn/redeem', { body: { serverId, code: depositCode, player }, headers: { 'X-API-Key': 'wrong' } });
+  check('redeem wrong api key -> 401', r.status === 401);
+  r = await req('POST', '/api/earn/redeem', { body: { serverId, code: depositCode, player: 'Alex' }, headers: key });
+  check('redeem other player -> 403', r.status === 403, JSON.stringify(r.json));
+  r = await req('POST', '/api/earn/redeem', { body: { serverId, code: 'ZZZZ-ZZZZ', player }, headers: key });
+  check('redeem wrong code -> 404', r.status === 404);
+  r = await req('POST', '/api/earn/redeem', { body: { serverId, code: depositCode.toLowerCase().replace('-', ' '), player: 'steve' }, headers: key });
+  check('redeem ok (case-insensitive player, code without dash)', r.status === 200 && r.json.credits === 2 && r.json.player === 'Steve', JSON.stringify(r.json));
+  r = await req('POST', '/api/earn/redeem', { body: { serverId, code: depositCode, player }, headers: key });
+  check('redeem twice -> 409', r.status === 409);
 } catch (e) {
   failed++;
   console.log('FAIL  unexpected error:', e);
